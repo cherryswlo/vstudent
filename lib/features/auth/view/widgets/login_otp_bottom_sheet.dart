@@ -7,6 +7,8 @@ import 'package:vit_ap_student_app/core/common/widget/faq_link.dart';
 import 'package:vit_ap_student_app/core/common/widget/loader.dart';
 import 'package:vit_ap_student_app/core/common/widget/otp_text_field.dart';
 import 'package:vit_ap_student_app/core/services/vtop_service.dart';
+import 'package:vit_ap_student_app/core/utils/open_gmail.dart';
+import 'package:vit_ap_student_app/core/utils/otp_clipboard.dart';
 import 'package:vit_ap_student_app/core/utils/otp_input.dart';
 import 'package:vit_ap_student_app/features/account/model/faq_content.dart';
 import 'package:vit_ap_student_app/features/auth/viewmodel/login_otp_viewmodel.dart';
@@ -36,6 +38,7 @@ class _LoginOtpSheetState extends ConsumerState<_LoginOtpSheet>
   bool _resendSuccess = false;
   Timer? _cooldownTimer;
   int _remainingSeconds = 0;
+  String? _lastAutoSubmitted;
 
   @override
   void initState() {
@@ -55,20 +58,36 @@ class _LoginOtpSheetState extends ConsumerState<_LoginOtpSheet>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _onResumed();
+  }
+
+  Future<void> _onResumed() async {
+    if (await _submitCopiedCode()) return;
     // When the user leaves to read the OTP (e.g. Gmail) and returns, the soft
     // keyboard was dismissed and `autofocus` does not re-fire. Re-request focus
     // and force the keyboard back so they can type without tapping the field.
-    if (state == AppLifecycleState.resumed) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (_focusNode.hasFocus) {
-          // Focus was retained but the keyboard is hidden — reshow it.
-          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-        } else {
-          _focusNode.requestFocus();
-        }
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_focusNode.hasFocus) {
+        // Focus was retained but the keyboard is hidden — reshow it.
+        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      } else {
+        _focusNode.requestFocus();
+      }
+    });
+  }
+
+  Future<bool> _submitCopiedCode() async {
+    if (ref.read(loginOtpViewModelProvider)?.isLoading == true) return false;
+    final String? code = await copiedOtpToAutoSubmit(
+      fieldText: _otpController.text,
+      lastAutoSubmitted: _lastAutoSubmitted,
+    );
+    if (code == null || !mounted) return false;
+    _lastAutoSubmitted = code;
+    _otpController.text = code;
+    await _submit();
+    return true;
   }
 
   Future<void> _submit() async {
@@ -259,7 +278,19 @@ class _LoginOtpSheetState extends ConsumerState<_LoginOtpSheet>
                 if (!isLoading) _submit();
               },
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: isLoading ? null : openGmail,
+              icon: const Icon(Icons.mail_outline, size: 18),
+              label: const Text('Open Gmail'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(

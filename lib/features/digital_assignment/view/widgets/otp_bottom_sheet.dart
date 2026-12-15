@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:vit_ap_student_app/core/common/widget/otp_text_field.dart';
+import 'package:vit_ap_student_app/core/utils/open_gmail.dart';
+import 'package:vit_ap_student_app/core/utils/otp_clipboard.dart';
 import 'package:vit_ap_student_app/core/utils/otp_input.dart';
 import 'package:vit_ap_student_app/features/digital_assignment/model/digital_assignment_model.dart';
 import 'package:vit_ap_student_app/features/digital_assignment/viewmodel/upload_assignment_viewmodel.dart';
@@ -20,15 +22,41 @@ class OtpBottomSheet extends ConsumerStatefulWidget {
   ConsumerState<OtpBottomSheet> createState() => _OtpBottomSheetState();
 }
 
-class _OtpBottomSheetState extends ConsumerState<OtpBottomSheet> {
+class _OtpBottomSheetState extends ConsumerState<OtpBottomSheet>
+    with WidgetsBindingObserver {
   final _otpController = TextEditingController();
   String? _errorMessage;
   bool _isSubmitting = false;
+  String? _lastAutoSubmitted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _otpController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _submitCopiedCode();
+  }
+
+  Future<void> _submitCopiedCode() async {
+    if (_isSubmitting) return;
+    final String? code = await copiedOtpToAutoSubmit(
+      fieldText: _otpController.text,
+      lastAutoSubmitted: _lastAutoSubmitted,
+    );
+    if (code == null || !mounted || _isSubmitting) return;
+    _lastAutoSubmitted = code;
+    _otpController.text = code;
+    _submit();
   }
 
   void _submit() {
@@ -180,6 +208,21 @@ class _OtpBottomSheetState extends ConsumerState<OtpBottomSheet> {
             onSubmitted: (_) {
               if (!_isSubmitting) _submit();
             },
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _isSubmitting ? null : openGmail,
+              icon: const Icon(Iconsax.sms, size: 18),
+              label: const Text('Open Gmail'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 16),
 
